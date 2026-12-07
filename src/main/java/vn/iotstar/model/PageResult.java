@@ -1,0 +1,12 @@
+package vn.iotstar.model;
+
+import java.util.List;
+
+import org.springframework.data.domain.Page;
+
+/** Kết quả phân trang trả về cho GraphQL (ProductPage / CategoryPage). */
+public record PageResult<T>(List<T> content, int page, int size, long totalElements, int totalPages) {
+	public static <T> PageResult<T> of(Page<T> p) {
+		return new PageResult<>(p.getContent(), p.getNumber(), p.getSize(), p.getTotalElements(), p.getTotalPages());
+	}
+}

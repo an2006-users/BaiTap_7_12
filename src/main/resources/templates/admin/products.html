@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="vi">
+<head th:replace="~{fragments/layout :: head('Quản lý Product')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar('products')}"></nav>
+
+<div class="container">
+	<div class="d-flex justify-content-between align-items-center mb-3">
+		<h4 class="mb-0">Quản lý Product</h4>
+		<button class="btn btn-success" id="btnAdd"><i class="bi bi-plus-lg"></i> Thêm product</button>
+	</div>
+
+	<form class="row g-2 mb-3" id="searchForm">
+		<div class="col-md-4"><input class="form-control" id="keyword" placeholder="Tìm theo tên product..."></div>
+		<div class="col-md-3">
+			<select class="form-select category-select" id="filterCategory"><option value="">-- Tất cả category --</option></select>
+		</div>
+		<div class="col-md-2">
+			<select class="form-select" id="sort">
+				<option value="id:DESC">Mới nhất</option>
+				<option value="price:ASC">Giá tăng dần</option>
+				<option value="price:DESC">Giá giảm dần</option>
+				<option value="title:ASC">Tên A → Z</option>
+			</select>
+		</div>
+		<div class="col-md-1">
+			<select class="form-select" id="pageSize"><option>5</option><option>10</option><option>20</option></select>
+		</div>
+		<div class="col-md-2"><button class="btn btn-primary w-100"><i class="bi bi-search"></i> Tìm kiếm</button></div>
+	</form>
+
+	<table class="table table-bordered table-hover align-middle">
+		<thead class="table-light">
+		<tr><th style="width:60px">ID</th><th style="width:80px">Ảnh</th><th>Tên</th><th>Category</th>
+			<th class="text-end">Giá</th><th class="text-end">SL</th><th>Ngày tạo</th><th style="width:150px">Thao tác</th></tr>
+		</thead>
+		<tbody id="tbody"></tbody>
+	</table>
+	<div class="d-flex justify-content-between align-items-center">
+		<small class="text-muted" id="pageInfo"></small>
+		<ul class="pagination mb-0" id="pagination"></ul>
+	</div>
+</div>
+
+<!-- Modal thêm / sửa -->
+<div class="modal fade" id="productModal" tabindex="-1">
+	<div class="modal-dialog modal-lg">
+		<form class="modal-content" id="productForm">
+			<div class="modal-header"><h5 class="modal-title" id="modalTitle">Product</h5>
+				<button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+			<div class="modal-body row g-3">
+				<input type="hidden" id="pId">
+				<div class="col-md-8"><label class="form-label">Tên product *</label><input class="form-control" id="pTitle" required></div>
+				<div class="col-md-4"><label class="form-label">Category *</label>
+					<select class="form-select category-select" id="pCategory" required></select></div>
+				<div class="col-md-4"><label class="form-label">Giá *</label><input type="number" min="0" step="1000" class="form-control" id="pPrice" required></div>
+				<div class="col-md-4"><label class="form-label">Số lượng *</label><input type="number" min="0" class="form-control" id="pQuantity" required></div>
+				<div class="col-md-4"><label class="form-label">Ảnh (URL)</label><input class="form-control" id="pImages" placeholder="https://..."></div>
+				<div class="col-12"><label class="form-label">Mô tả</label><textarea class="form-control" rows="3" id="pDescription"></textarea></div>
+			</div>
+			<div class="modal-footer">
+				<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button>
+				<button type="submit" class="btn btn-primary">Lưu</button>
+			</div>
+		</form>
+	</div>
+</div>
+
+<div th:replace="~{fragments/layout :: scripts}"></div>
+<script>
+	var Q_SEARCH = 'query ($keyword: String, $categoryId: ID, $page: Int, $size: Int, $sortBy: String, $direction: String) {'
+		+ ' searchProducts(keyword: $keyword, categoryId: $categoryId, page: $page, size: $size, sortBy: $sortBy, direction: $direction) {'
+		+ '   content { id title price quantity images createDate category { id name } }'
+		+ '   page size totalElements totalPages } }';
+	var Q_GET = 'query ($id: ID!) { productById(id: $id) { id title price quantity description images category { id } } }';
+	var Q_CATEGORIES = 'query { categories { id name } }';
+	var M_CREATE = 'mutation ($p: ProductInput!) { createProduct(product: $p) { id title } }';
+	var M_UPDATE = 'mutation ($id: ID!, $p: ProductInput!) { updateProduct(id: $id, product: $p) { id title } }';
+	var M_DELETE = 'mutation ($id: ID!) { deleteProduct(id: $id) }';
+
+	var state = { page: 0 };
+	var modal;
+
+	function load(page) {
+		state.page = page || 0;
+		var sort = $('#sort').val().split(':');
+		gql(Q_SEARCH, {
+			keyword: $('#keyword').val(),
+			categoryId: $('#filterCategory').val() || null,
+			page: state.page, size: +$('#pageSize').val(),
+			sortBy: sort[0], direction: sort[1]
+		}).then(function (d) {
+			var r = d.searchProducts;
+			if (r.content.length === 0 && r.page > 0) { load(r.page - 1); return; }
+			var $tb = $('#tbody').empty();
+			if (!r.content.length) $tb.html('<tr><td colspan="8" class="text-center text-muted">Không có dữ liệu</td></tr>');
+			r.content.forEach(function (p) {
+				$tb.append('<tr><td>' + p.id + '</td>'
+					+ '<td>' + (p.images ? '<img class="thumb" src="' + esc(p.images) + '">' : '') + '</td>'
+					+ '<td>' + esc(p.title) + '</td>'
+					+ '<td>' + esc(p.category ? p.category.name : '') + '</td>'
+					+ '<td class="text-end price">' + formatPrice(p.price) + '</td>'
+					+ '<td class="text-end">' + p.quantity + '</td>'
+					+ '<td><small>' + esc(p.createDate) + '</small></td>'
+					+ '<td><button class="btn btn-sm btn-warning me-1 btn-edit" data-id="' + p.id + '"><i class="bi bi-pencil"></i> Sửa</button>'
+					+ '<button class="btn btn-sm btn-danger btn-del" data-id="' + p.id + '"><i class="bi bi-trash"></i> Xóa</button></td></tr>');
+			});
+			$('#pageInfo').text('Trang ' + (r.totalPages ? r.page + 1 : 0) + '/' + r.totalPages + ' — ' + r.totalElements + ' product');
+			renderPagination($('#pagination'), r.page, r.totalPages, load);
+		}).catch(function (e) { notify(e, 'danger'); });
+	}
+
+	function loadCategories() {
+		return gql(Q_CATEGORIES).then(function (d) {
+			d.categories.forEach(function (c) {
+				$('.category-select').append('<option value="' + c.id + '">' + esc(c.name) + '</option>');
+			});
+		});
+	}
+
+	$(function () {
+		modal = new bootstrap.Modal('#productModal');
+		loadCategories().catch(function (e) { notify(e, 'danger'); });
+		load(0);
+
+		$('#searchForm').on('submit', function (e) { e.preventDefault(); load(0); });
+		$('#filterCategory, #sort, #pageSize').on('change', function () { load(0); });
+
+		$('#btnAdd').on('click', function () {
+			$('#productForm')[0].reset(); $('#pId').val('');
+			$('#modalTitle').text('Thêm product'); modal.show();
+		});
+
+		$('#tbody').on('click', '.btn-edit', function () {
+			gql(Q_GET, { id: String($(this).data('id')) }).then(function (d) {
+				var p = d.productById;
+				$('#pId').val(p.id); $('#pTitle').val(p.title); $('#pPrice').val(p.price);
+				$('#pQuantity').val(p.quantity); $('#pImages').val(p.images); $('#pDescription').val(p.description);
+				$('#pCategory').val(p.category ? p.category.id : '');
+				$('#modalTitle').text('Sửa product #' + p.id); modal.show();
+			}).catch(function (e) { notify(e, 'danger'); });
+		});
+
+		$('#tbody').on('click', '.btn-del', function () {
+			var id = String($(this).data('id'));
+			if (!confirm('Xóa product #' + id + '?')) return;
+			gql(M_DELETE, { id: id }).then(function () { notify('Đã xóa product #' + id); load(state.page); })
+				.catch(function (e) { notify(e, 'danger'); });
+		});
+
+		$('#productForm').on('submit', function (e) {
+			e.preventDefault();
+			var id = $('#pId').val();
+			var input = {
+				title: $('#pTitle').val(),
+				price: parseFloat($('#pPrice').val()),
+				quantity: parseInt($('#pQuantity').val(), 10),
+				images: $('#pImages').val(),
+				description: $('#pDescription').val(),
+				categoryId: $('#pCategory').val()
+			};
+			var p = id ? gql(M_UPDATE, { id: id, p: input }) : gql(M_CREATE, { p: input });
+			p.then(function () {
+				modal.hide();
+				notify(id ? 'Cập nhật thành công' : 'Thêm thành công');
+				load(id ? state.page : 0);
+			}).catch(function (e) { notify(e, 'danger'); });
+		});
+	});
+</script>
+</body>
+</html>

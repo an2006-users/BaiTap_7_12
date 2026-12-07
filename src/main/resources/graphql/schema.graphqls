@@ -1,0 +1,78 @@
+# ===================== TYPES =====================
+type Category {
+    id: ID!
+    name: String!
+    images: String
+    productCount: Int!
+    products: [Product!]!
+}
+
+type Product {
+    id: ID!
+    title: String!
+    quantity: Int!
+    price: Float!
+    description: String
+    images: String
+    createDate: String
+    category: Category
+}
+
+type ProductPage {
+    content: [Product!]!
+    page: Int!
+    size: Int!
+    totalElements: Int!
+    totalPages: Int!
+}
+
+type CategoryPage {
+    content: [Category!]!
+    page: Int!
+    size: Int!
+    totalElements: Int!
+    totalPages: Int!
+}
+
+# ===================== INPUTS =====================
+input CategoryInput {
+    name: String!
+    images: String
+}
+
+input ProductInput {
+    title: String!
+    quantity: Int!
+    price: Float!
+    description: String
+    images: String
+    categoryId: ID!
+}
+
+# ===================== QUERY =====================
+type Query {
+    # Trang home: tất cả product, giá từ thấp đến cao
+    productsSortedByPrice: [Product!]!
+    # Trang home: tất cả product của 01 category
+    productsByCategory(categoryId: ID!): [Product!]!
+
+    productById(id: ID!): Product
+    # Tìm kiếm + phân trang (page bắt đầu từ 0)
+    searchProducts(keyword: String, categoryId: ID, page: Int = 0, size: Int = 5,
+                   sortBy: String = "id", direction: String = "DESC"): ProductPage!
+
+    categories: [Category!]!
+    categoryById(id: ID!): Category
+    searchCategories(keyword: String, page: Int = 0, size: Int = 5): CategoryPage!
+}
+
+# ===================== MUTATION =====================
+type Mutation {
+    createProduct(product: ProductInput!): Product!
+    updateProduct(id: ID!, product: ProductInput!): Product!
+    deleteProduct(id: ID!): Boolean!
+
+    createCategory(category: CategoryInput!): Category!
+    updateCategory(id: ID!, category: CategoryInput!): Category!
+    deleteCategory(id: ID!): Boolean!
+}

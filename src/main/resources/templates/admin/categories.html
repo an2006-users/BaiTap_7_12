@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="vi">
+<head th:replace="~{fragments/layout :: head('Quản lý Category')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar('categories')}"></nav>
+
+<div class="container">
+	<div class="d-flex justify-content-between align-items-center mb-3">
+		<h4 class="mb-0">Quản lý Category</h4>
+		<button class="btn btn-success" id="btnAdd"><i class="bi bi-plus-lg"></i> Thêm category</button>
+	</div>
+
+	<form class="row g-2 mb-3" id="searchForm">
+		<div class="col-md-6"><input class="form-control" id="keyword" placeholder="Tìm theo tên category..."></div>
+		<div class="col-md-2">
+			<select class="form-select" id="pageSize">
+				<option value="3">3 / trang</option><option value="5" selected>5 / trang</option><option value="10">10 / trang</option>
+			</select>
+		</div>
+		<div class="col-md-2"><button class="btn btn-primary w-100"><i class="bi bi-search"></i> Tìm kiếm</button></div>
+	</form>
+
+	<table class="table table-bordered table-hover align-middle">
+		<thead class="table-light">
+		<tr><th style="width:70px">ID</th><th style="width:90px">Ảnh</th><th>Tên</th><th style="width:110px">Số SP</th><th style="width:150px">Thao tác</th></tr>
+		</thead>
+		<tbody id="tbody"></tbody>
+	</table>
+	<div class="d-flex justify-content-between align-items-center">
+		<small class="text-muted" id="pageInfo"></small>
+		<ul class="pagination mb-0" id="pagination"></ul>
+	</div>
+</div>
+
+<!-- Modal thêm / sửa -->
+<div class="modal fade" id="catModal" tabindex="-1">
+	<div class="modal-dialog">
+		<form class="modal-content" id="catForm">
+			<div class="modal-header"><h5 class="modal-title" id="modalTitle">Category</h5>
+				<button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+			<div class="modal-body">
+				<input type="hidden" id="catId">
+				<div class="mb-3"><label class="form-label">Tên category *</label><input class="form-control" id="catName" required></div>
+				<div class="mb-3"><label class="form-label">Ảnh (URL)</label><input class="form-control" id="catImages" placeholder="https://..."></div>
+			</div>
+			<div class="modal-footer">
+				<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button>
+				<button type="submit" class="btn btn-primary">Lưu</button>
+			</div>
+		</form>
+	</div>
+</div>
+
+<div th:replace="~{fragments/layout :: scripts}"></div>
+<script>
+	var Q_SEARCH = 'query ($keyword: String, $page: Int, $size: Int) {'
+		+ ' searchCategories(keyword: $keyword, page: $page, size: $size) {'
+		+ '   content { id name images productCount } page size totalElements totalPages } }';
+	var Q_GET = 'query ($id: ID!) { categoryById(id: $id) { id name images } }';
+	var M_CREATE = 'mutation ($c: CategoryInput!) { createCategory(category: $c) { id name } }';
+	var M_UPDATE = 'mutation ($id: ID!, $c: CategoryInput!) { updateCategory(id: $id, category: $c) { id name } }';
+	var M_DELETE = 'mutation ($id: ID!) { deleteCategory(id: $id) }';
+
+	var state = { page: 0 };
+	var modal;
+
+	function load(page) {
+		state.page = page || 0;
+		gql(Q_SEARCH, { keyword: $('#keyword').val(), page: state.page, size: +$('#pageSize').val() })
+			.then(function (d) {
+				var r = d.searchCategories;
+				if (r.content.length === 0 && r.page > 0) { load(r.page - 1); return; }
+				var $tb = $('#tbody').empty();
+				if (!r.content.length) $tb.html('<tr><td colspan="5" class="text-center text-muted">Không có dữ liệu</td></tr>');
+				r.content.forEach(function (c) {
+					$tb.append('<tr><td>' + c.id + '</td>'
+						+ '<td>' + (c.images ? '<img class="thumb" src="' + esc(c.images) + '">' : '') + '</td>'
+						+ '<td>' + esc(c.name) + '</td><td>' + c.productCount + '</td>'
+						+ '<td><button class="btn btn-sm btn-warning me-1 btn-edit" data-id="' + c.id + '"><i class="bi bi-pencil"></i> Sửa</button>'
+						+ '<button class="btn btn-sm btn-danger btn-del" data-id="' + c.id + '"><i class="bi bi-trash"></i> Xóa</button></td></tr>');
+				});
+				$('#pageInfo').text('Trang ' + (r.totalPages ? r.page + 1 : 0) + '/' + r.totalPages + ' — ' + r.totalElements + ' category');
+				renderPagination($('#pagination'), r.page, r.totalPages, load);
+			}).catch(function (e) { notify(e, 'danger'); });
+	}
+
+	$(function () {
+		modal = new bootstrap.Modal('#catModal');
+		load(0);
+
+		$('#searchForm').on('submit', function (e) { e.preventDefault(); load(0); });
+		$('#pageSize').on('change', function () { load(0); });
+
+		$('#btnAdd').on('click', function () {
+			$('#catForm')[0].reset(); $('#catId').val('');
+			$('#modalTitle').text('Thêm category'); modal.show();
+		});
+
+		$('#tbody').on('click', '.btn-edit', function () {
+			gql(Q_GET, { id: String($(this).data('id')) }).then(function (d) {
+				var c = d.categoryById;
+				$('#catId').val(c.id); $('#catName').val(c.name); $('#catImages').val(c.images);
+				$('#modalTitle').text('Sửa category #' + c.id); modal.show();
+			}).catch(function (e) { notify(e, 'danger'); });
+		});
+
+		$('#tbody').on('click', '.btn-del', function () {
+			var id = String($(this).data('id'));
+			if (!confirm('Xóa category #' + id + '? Các product thuộc category này cũng bị xóa.')) return;
+			gql(M_DELETE, { id: id }).then(function () { notify('Đã xóa category #' + id); load(state.page); })
+				.catch(function (e) { notify(e, 'danger'); });
+		});
+
+		$('#catForm').on('submit', function (e) {
+			e.preventDefault();
+			var id = $('#catId').val();
+			var input = { name: $('#catName').val(), images: $('#catImages').val() };
+			var p = id ? gql(M_UPDATE, { id: id, c: input }) : gql(M_CREATE, { c: input });
+			p.then(function () {
+				modal.hide();
+				notify(id ? 'Cập nhật thành công' : 'Thêm thành công');
+				load(id ? state.page : 0);
+			}).catch(function (e) { notify(e, 'danger'); });
+		});
+	});
+</script>
+</body>
+</html>
